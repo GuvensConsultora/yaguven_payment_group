@@ -581,7 +581,7 @@ class AccountPaymentGroup(models.Model):
                 cands[label] = net * rate / 100.0
         minimo = float(self.env["ir.config_parameter"].sudo().get_param(
             "yaguven_payment_group.ganancias_minimo_no_sujeto", "224000"))
-        cands["Ganancias 2 % sobre el excedente de $ %s" % "{:,.0f}".format(minimo).replace(",", ".")] = max(0.0, net - minimo) * 0.02
+        cands["Ganancias 2 %% sobre el excedente de $ %s" % "{:,.0f}".format(minimo).replace(",", ".")] = max(0.0, net - minimo) * 0.02
         cands["Retención de IVA 50 %"] = net * 0.105
         cands["Retención de IVA 100 %"] = net * 0.21
         items = [(k, v) for k, v in cands.items() if v > 0]
