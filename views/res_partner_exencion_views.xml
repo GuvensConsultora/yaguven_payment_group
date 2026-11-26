@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Ficha del proveedor: exención de Ganancias debajo de las retenciones -->
+    <record id="view_partner_form_yg_exencion_gcias" model="ir.ui.view">
+        <field name="name">res.partner.form.yg.exencion.gcias</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="l10n_ar_withholding.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='l10n_ar_partner_tax_ids']/.." position="after">
+                <group string="Exención de Ganancias" name="yg_exencion_gcias"
+                       invisible="'AR' not in fiscal_country_codes or not is_company">
+                    <field name="yg_gcias_exento_hasta"/>
+                    <field name="yg_gcias_exento_vigente" invisible="not yg_gcias_exento_hasta"/>
+                    <field name="yg_gcias_certificado_ids" widget="many2many_binary"
+                           invisible="not yg_gcias_exento_hasta"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Filtros en la lista de contactos -->
+    <record id="view_res_partner_filter_yg_exencion_gcias" model="ir.ui.view">
+        <field name="name">res.partner.search.yg.exencion.gcias</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_res_partner_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='inactive']" position="before">
+                <filter string="Exentos de Ganancias (vigente)" name="yg_gcias_exento_vigente"
+                        domain="[('yg_gcias_exento_vigente', '=', True)]"/>
+                <filter string="Exención de Ganancias vence en 30 días" name="yg_gcias_por_vencer"
+                        domain="[('yg_gcias_exento_hasta', '&gt;=', context_today().strftime('%Y-%m-%d')),
+                                 ('yg_gcias_exento_hasta', '&lt;=', (context_today() + relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                <separator/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Ajustes › Facturación: a quién y con cuánta anticipación avisar -->
+    <record id="res_config_settings_view_form_yg_exencion_gcias" model="ir.ui.view">
+        <field name="name">res.config.settings.form.yg.exencion.gcias</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="account.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='default_taxes_setting_container']" position="after">
+                <block title="Exenciones de Ganancias" name="yg_exencion_gcias_container">
+                    <setting id="yg_gcias_aviso" company_dependent="1"
+                             string="Aviso de vencimiento de exenciones"
+                             help="Deja una actividad para pedir el certificado nuevo antes de que venza la exención de un proveedor. Sin responsable no se avisa.">
+                        <div class="row mt8">
+                            <label for="yg_gcias_aviso_user_id" string="Responsable" class="col-lg-4 o_light_label"/>
+                            <field name="yg_gcias_aviso_user_id"/>
+                        </div>
+                        <div class="row">
+                            <label for="yg_gcias_aviso_dias" string="Días antes" class="col-lg-4 o_light_label"/>
+                            <field name="yg_gcias_aviso_dias"/>
+                        </div>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

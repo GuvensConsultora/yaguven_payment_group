@@ -1,6 +1,6 @@
 {
     "name": "Yagüven Payment Group",
-    "version": "20.0.3.41.0",
+    "version": "20.0.3.42.0",
     "summary": "Recibo / Orden de pago que agrupa varios account.payment contra varias facturas",
     "description": """
 Agrupa múltiples account.payment nativos (efectivo, cheque, transferencia, retenciones AR)
@@ -25,6 +25,7 @@ para cheques). Sin dependencia de ADHOC.
         "data/ir_sequence_data.xml",
         "data/account_payment_group_book_data.xml",
         "data/account_move_line_actions.xml",
+        "data/ir_cron_exencion_gcias.xml",
         "views/account_payment_group_book_views.xml",
         "views/account_payment_group_views.xml",
         "views/account_journal_views.xml",
@@ -33,6 +34,7 @@ para cheques). Sin dependencia de ADHOC.
         "wizard/check_rejection_wizard_view.xml",
         "wizard/payment_group_cancel_wizard_view.xml",
         "views/account_withholding_external_views.xml",
+        "views/res_partner_exencion_views.xml",
         "views/account_payment_group_menus.xml",
         "reports/payment_group_report.xml",
         "reports/withholding_certificate_report.xml",

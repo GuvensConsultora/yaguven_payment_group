@@ -263,9 +263,30 @@ class AccountPaymentGroup(models.Model):
                     "proveedores en borrador."
                 ))
             partner = group.partner_id.commercial_partner_id
+            fecha = group.payment_date or fields.Date.context_today(self)
+            # Exención con vencimiento: mientras dure no se retiene y se
+            # sacan las líneas de Ganancias que hubiera de un cálculo previo.
+            # Por qué sin línea en $0: lo pagado a un exento no está sujeto a
+            # retención, así que tampoco suma al acumulado del mes.
+            if partner._yg_gcias_exento_en(fecha):
+                group.withholding_ids.filtered(
+                    lambda w: w.tax_id.l10n_ar_withholding_tax_type
+                    in ("earnings", "earnings_scale")).unlink()
+                group.message_post(body=_(
+                    "Sin retención de Ganancias: %(p)s está exento hasta el "
+                    "%(h)s (fecha del pago %(f)s).",
+                    p=partner.display_name,
+                    h=partner.yg_gcias_exento_hasta.strftime("%d/%m/%Y"),
+                    f=fecha.strftime("%d/%m/%Y")))
+                continue
+            # Por qué filtrar fechas: el modelo nativo trae desde/hasta por
+            # régimen y antes no se miraban (un régimen vencido seguía
+            # reteniendo).
             taxes = self.env["l10n_ar.partner.tax"].search([
                 ("partner_id", "=", partner.id),
                 ("company_id", "=", group.company_id.id),
+                "|", ("from_date", "=", False), ("from_date", "<=", fecha),
+                "|", ("to_date", "=", False), ("to_date", ">=", fecha),
             ]).tax_id.filtered(
                 lambda t: t.is_withholding_tax
                 and t.type_tax_use == "purchase"
