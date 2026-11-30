@@ -65,6 +65,13 @@ class AccountPaymentGroup(models.Model):
                " ('active', '=', True)]",
         tracking=True,
     )
+    book_manual_number = fields.Boolean(related="book_id.manual_number")
+    manual_number = fields.Char(
+        string="Número del talonario",
+        copy=False,
+        tracking=True,
+        help="Número del recibo de papel. Sólo para talonarios con numeración manual.",
+    )
 
     payment_ids = fields.One2many(
         "account.payment",
@@ -512,6 +519,8 @@ class AccountPaymentGroup(models.Model):
         """Devuelve el próximo número del talonario, o del fallback por
         tipo si el recibo no tiene talonario asignado (compatibilidad)."""
         self.ensure_one()
+        if self.book_id and self.book_id.manual_number:
+            return self._get_manual_number()
         if self.book_id:
             return self.book_id.sequence_id.next_by_id()
         fallback_code = (
@@ -520,6 +529,30 @@ class AccountPaymentGroup(models.Model):
             else "account.payment.group.outbound"
         )
         return self.env["ir.sequence"].next_by_code(fallback_code)
+
+    def _get_manual_number(self):
+        """Talonario de papel: el número lo escribe el usuario. Obligatorio y
+        único dentro del talonario (entre recibos no cancelados)."""
+        self.ensure_one()
+        numero = (self.manual_number or "").strip()
+        if not numero:
+            raise UserError(_(
+                "El talonario «%s» es de numeración manual: cargá el número "
+                "del recibo de papel en «Número del talonario» antes de confirmar.",
+                self.book_id.name,
+            ))
+        repetido = self.search([
+            ("id", "!=", self.id),
+            ("book_id", "=", self.book_id.id),
+            ("state", "!=", "cancel"),
+            "|", ("name", "=", numero), ("manual_number", "=", numero),
+        ], limit=1)
+        if repetido:
+            raise UserError(_(
+                "El número %(num)s ya está usado en el talonario «%(book)s» (%(otro)s).",
+                num=numero, book=self.book_id.name, otro=repetido.display_name,
+            ))
+        return numero
 
     def _get_counterpart_lines(self):
         self.ensure_one()

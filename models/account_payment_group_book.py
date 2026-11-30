@@ -30,6 +30,13 @@ class AccountPaymentGroupBook(models.Model):
              "las compañías (útil para talonarios estándar).",
     )
     active = fields.Boolean(default=True)
+    manual_number = fields.Boolean(
+        string="Numeración manual",
+        help="Para talonarios de papel: en cada recibo se escribe el número "
+             "del comprobante preimpreso, en vez de tomarlo de la secuencia. "
+             "El número es obligatorio para confirmar y no se puede repetir "
+             "dentro del talonario.",
+    )
 
     _name_company_uniq = models.Constraint(
         "unique(name, company_id)",
