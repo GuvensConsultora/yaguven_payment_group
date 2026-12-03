@@ -94,11 +94,20 @@ class AccountPayment(models.Model):
     # no se distingue de una que sí entró.
     is_transfer_journal = fields.Boolean(compute="_compute_is_transfer_journal")
 
-    @api.depends("journal_id.type", "journal_id.is_card_journal")
+    # Un banco también recibe cheques (e-cheq de terceros en BANCO NACION, 03/12/26): ahí no hay
+    # «Nº de operación» de transferencia, y exigirlo impedía guardar el medio de pago.
+    _METODOS_CHEQUE = (
+        "own_checks", "new_third_party_checks", "in_third_party_checks",
+        "out_third_party_checks", "return_third_party_checks",
+    )
+
+    @api.depends("journal_id.type", "journal_id.is_card_journal", "payment_method_line_id")
     def _compute_is_transfer_journal(self):
         for pay in self:
             pay.is_transfer_journal = (
-                pay.journal_id.type == "bank" and not pay.journal_id.is_card_journal
+                pay.journal_id.type == "bank"
+                and not pay.journal_id.is_card_journal
+                and pay.payment_method_line_id.code not in self._METODOS_CHEQUE
             )
 
     def action_open_move(self):
