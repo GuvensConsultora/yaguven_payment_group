@@ -290,6 +290,30 @@
                             </div>
                         </div>
                     </div>
+                    <div class="alert alert-warning mt-2" role="alert"
+                         invisible="rejected_check_count == 0">
+                        <strong>▲ Cheques rechazados: </strong>
+                        <field name="rejected_check_count" class="oe_inline"/>
+                        <span> · importe </span>
+                        <field name="rejected_check_amount" widget="monetary" class="oe_inline"/>
+                        <span>. El cliente vuelve a deber ese importe; el resto del recibo sigue vigente.</span>
+                    </div>
+                    <group string="Cheques" invisible="not check_ids">
+                        <field name="check_ids" readonly="1" nolabel="1" colspan="2">
+                            <list decoration-warning="rejected">
+                                <field name="name" string="Número"/>
+                                <field name="bank_id"/>
+                                <field name="payment_date" string="Vence"/>
+                                <field name="amount" sum="Total"/>
+                                <field name="estado_cheque"/>
+                                <field name="rejection_date" optional="show"/>
+                                <field name="rejection_reason" optional="show"/>
+                                <field name="rejection_move_id" optional="show"/>
+                                <field name="rejected" column_invisible="1"/>
+                                <field name="currency_id" column_invisible="1"/>
+                            </list>
+                        </field>
+                    </group>
                     <group string="Líneas conciliadas"
                            invisible="state != 'posted'">
                         <field name="matched_move_line_ids" readonly="1"

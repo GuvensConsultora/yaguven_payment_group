@@ -140,6 +140,24 @@ class AccountPaymentGroup(models.Model):
         compute="_compute_partner_balance_amount",
         string="Saldo del tercero",
     )
+    check_ids = fields.Many2many(
+        "l10n_latam.check",
+        compute="_compute_check_ids",
+        string="Cheques del recibo",
+    )
+    rejected_check_count = fields.Integer(
+        compute="_compute_check_ids", string="Cheques rechazados")
+    rejected_check_amount = fields.Monetary(
+        compute="_compute_check_ids", string="Importe rechazado")
+
+    @api.depends("payment_ids.l10n_latam_new_check_ids.rejected")
+    def _compute_check_ids(self):
+        for group in self:
+            checks = group.payment_ids.l10n_latam_new_check_ids
+            rejected = checks.filtered("rejected")
+            group.check_ids = checks
+            group.rejected_check_count = len(rejected)
+            group.rejected_check_amount = sum(rejected.mapped("amount"))
     pending_balance_amount = fields.Monetary(
         compute="_compute_pending_balance_amount",
         string="Saldo pendiente",

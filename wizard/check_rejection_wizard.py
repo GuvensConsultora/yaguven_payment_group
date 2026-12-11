@@ -142,6 +142,65 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
             key=lambda m: (m.invoice_date or m.date, m.name or "")
         )
 
+    def _get_check_holding_line(self):
+        """Línea que hoy tiene el cheque: el débito por ese cheque en su
+        última operación (el cobro si sigue en cartera, el depósito si se
+        mandó a un banco o a una caja)."""
+        self.ensure_one()
+        check = self.check_id
+        last = check._get_last_operation()
+        if not check.current_journal_id or not last or last.payment_type != "inbound":
+            raise UserError(_(
+                "El cheque %s ya no está en la empresa (se entregó a un "
+                "proveedor o se anuló). Su rechazo no se puede registrar "
+                "desde acá."
+            ) % (check.name or "—"))
+        cur = check.currency_id or check.company_id.currency_id
+        debits = last.move_id.line_ids.filtered(lambda l: l.balance > 0)
+        line = debits.filtered(
+            lambda l: check.name and ("Cheque %s " % check.name) in (l.name or ""))
+        if len(line) != 1:
+            line = debits.filtered(
+                lambda l: cur.compare_amounts(abs(l.amount_currency or l.balance), check.amount) == 0)
+        if len(line) != 1:
+            raise UserError(_(
+                "No pude ubicar en %(asiento)s la línea del cheque %(cheque)s. "
+                "No se registró nada.",
+                asiento=last.move_id.name, cheque=check.name or "—",
+            ))
+        return line
+
+    def _create_single_check_rejection_move(self, pay_line):
+        """Rechazo de UN cheque cuando el cobro trajo varios: el cliente
+        vuelve a deber el importe y el cheque sale de donde está. No se
+        toca el recibo ni la imputación a las facturas."""
+        self.ensure_one()
+        check = self.check_id
+        holding = self._get_check_holding_line()
+        ref = _("Rechazo cheque %(cheque)s — %(recibo)s") % {
+            "cheque": check.name or "—",
+            "recibo": self.payment_id.payment_group_id.display_name or "",
+        }
+        common = {"partner_id": self.payment_id.partner_id.commercial_partner_id.id,
+                  "name": ref}
+        move = self.env["account.move"].create({
+            "move_type": "entry",
+            "journal_id": holding.journal_id.id,
+            "date": self.rejection_date,
+            "ref": ref,
+            "line_ids": [
+                (0, 0, dict(common, account_id=pay_line.account_id.id,
+                            debit=check.amount, credit=0.0)),
+                (0, 0, dict(common, account_id=holding.account_id.id,
+                            debit=0.0, credit=check.amount)),
+            ],
+        })
+        move.action_post()
+        if holding.account_id.reconcile and not holding.reconciled:
+            (holding + move.line_ids.filtered(
+                lambda l: l.account_id == holding.account_id)).reconcile()
+        return move
+
     def _post_note(self, record, body):
         record.message_post(
             body=Markup(body),
@@ -169,8 +228,18 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
         pay_line = self._get_payment_receivable_line()
         partials, affected_moves = self._get_affected_invoice_moves(pay_line)
 
+        varios_cheques = bool(payment.l10n_latam_new_check_ids - check)
         single_medio = len(group.payment_ids) == 1
-        if single_medio:
+        rejection_move = False
+        if varios_cheques:
+            rejection_move = self._create_single_check_rejection_move(pay_line)
+            action_desc = _(
+                "El cheque entró junto con otros en el mismo cobro: se "
+                "registró el rechazo sólo de este cheque (asiento %s). El "
+                "cliente vuelve a deber su importe y el recibo sigue "
+                "confirmado con los demás cheques."
+            ) % rejection_move.name
+        elif single_medio:
             group.action_cancel()
             action_desc = _(
                 "Se canceló el recibo completo (era el único medio de pago)."
@@ -196,6 +265,7 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
             "rejected": True,
             "rejection_date": self.rejection_date,
             "rejection_reason": self.rejection_reason,
+            "rejection_move_id": rejection_move.id if rejection_move else False,
         })
 
         debit_note_move = False

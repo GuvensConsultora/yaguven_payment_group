@@ -51,6 +51,7 @@
                 <field name="rejection_date" invisible="not rejected"/>
                 <field name="rejection_reason" invisible="not rejected"/>
                 <field name="debit_note_id" invisible="not debit_note_id"/>
+                <field name="rejection_move_id" invisible="not rejection_move_id"/>
             </field>
         </field>
     </record>

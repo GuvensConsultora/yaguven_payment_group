@@ -56,6 +56,26 @@ class L10nLatamCheck(models.Model):
         readonly=True,
         copy=False,
     )
+    rejection_move_id = fields.Many2one(
+        "account.move",
+        string="Asiento del rechazo",
+        readonly=True,
+        copy=False,
+        help="Asiento que devolvió la deuda al cliente por este cheque, "
+             "cuando entró junto con otros cheques en el mismo cobro.",
+    )
+    estado_cheque = fields.Selection(
+        [
+            ("cartera", "En cartera"),
+            ("depositado", "Depositado"),
+            ("caja", "En caja"),
+            ("entregado", "Entregado"),
+            ("canjeado", "Canjeado por efectivo"),
+            ("rechazado", "▲ Rechazado"),
+        ],
+        string="Estado",
+        compute="_compute_estado_cheque",
+    )
     rejection_reason = fields.Char(
         string="Motivo de rechazo",
         readonly=True,
@@ -85,6 +105,32 @@ class L10nLatamCheck(models.Model):
         readonly=True,
         copy=False,
     )
+
+    @api.depends("payment_id.state", "operation_ids.state", "rejected")
+    def _compute_current_journal(self):
+        # Un cheque rechazado ya no está en ningún diario de Arauco, aunque
+        # su cobro siga confirmado (rechazo de un cheque entre varios).
+        super()._compute_current_journal()
+        for rec in self.filtered("rejected"):
+            rec.current_journal_id = False
+
+    @api.depends("rejected", "cash_exchange_group_id", "current_journal_id",
+                 "payment_id.journal_id")
+    def _compute_estado_cheque(self):
+        for rec in self:
+            journal = rec.current_journal_id
+            if rec.rejected:
+                rec.estado_cheque = "rechazado"
+            elif rec.cash_exchange_group_id:
+                rec.estado_cheque = "canjeado"
+            elif not journal:
+                rec.estado_cheque = "entregado"
+            elif journal == rec.payment_id.journal_id:
+                rec.estado_cheque = "cartera"
+            elif journal.type == "bank":
+                rec.estado_cheque = "depositado"
+            else:
+                rec.estado_cheque = "caja"
 
     def action_cash_exchange(self):
         """Abre el canje del cheque por efectivo (ver el wizard)."""
@@ -118,24 +164,9 @@ class L10nLatamCheck(models.Model):
                 "Solo se puede marcar como rechazado un cheque recibido "
                 "de un cliente (cobro), no un cheque propio entregado."
             ))
-        # El rechazo trabaja por medio de pago: si el recibo tiene uno solo,
-        # lo anula entero. Cuando ese medio de pago agrupa varios cheques,
-        # anular el recibo tira abajo también los cheques que no rebotaron.
-        # Caso 2026-11-11 (Morales, RC/2026/001555: 3 cheques en un pago).
-        otros = self.payment_id.l10n_latam_new_check_ids - self
-        if otros:
-            raise ValidationError(_(
-                "El cheque %(cheque)s entró junto con otros %(n)s cheques "
-                "(%(otros)s) en el mismo cobro de %(recibo)s. Marcarlo como "
-                "rechazado desde acá anularía el cobro completo, incluidos "
-                "los cheques que no rebotaron.\n\n"
-                "Avisá a administración para registrar este rechazo.",
-                cheque=self.name or "—",
-                n=len(otros),
-                otros=", ".join(otros.mapped("name")),
-                recibo=self.payment_id.payment_group_id.display_name
-                or self.payment_id.display_name,
-            ))
+        # Si el cheque entró junto con otros en el mismo cobro, el wizard
+        # rechaza sólo éste (asiento propio) y deja el recibo confirmado.
+        # Caso 2026-12-11 (Arauco, RA/2026/000525: 5 cheques, rebotó 1).
         return {
             "type": "ir.actions.act_window",
             "name": _("Cheque rechazado"),
