@@ -21,7 +21,7 @@
         <t t-call="web.external_layout">
             <t t-set="cliente" t-value="o.payment_id.partner_id.commercial_partner_id"/>
             <t t-set="mon" t-value="o.currency_id or o.company_id.currency_id"/>
-            <t t-set="facturas" t-value="o._get_claim_invoice_moves()"/>
+            <t t-set="facturas" t-value="o._get_claim_applied()"/>
             <div class="page" style="font-size: 12px;">
 
                 <h4 style="text-align: center; margin-bottom: 18px;">
@@ -36,9 +36,7 @@
                 <p>
                     Señores <strong><span t-esc="cliente.name"/></strong><br/>
                     <t t-if="cliente.vat">CUIT <span t-esc="cliente.vat"/><br/></t>
-                    <t t-if="cliente.contact_address">
-                        <span t-esc="cliente.contact_address" style="white-space: pre-line;"/>
-                    </t>
+                    <span t-esc="cliente._display_address(without_company=True)" style="white-space: pre-line;"/>
                 </p>
 
                 <p>
@@ -69,18 +67,19 @@
                 </table>
 
                 <t t-if="facturas">
-                    <p style="margin-top: 14px;">Comprobantes que ese cheque cancelaba:</p>
+                    <p style="margin-top: 14px;">Comprobantes a los que se había aplicado ese cheque:</p>
                     <table class="table table-sm">
                         <thead>
                             <tr><th>Comprobante</th><th>Fecha</th>
-                                <th style="text-align: right;">Total</th></tr>
+                                <th style="text-align: right;">Aplicado del cheque</th></tr>
                         </thead>
                         <tbody>
-                            <tr t-foreach="facturas" t-as="f">
+                            <tr t-foreach="facturas" t-as="fa">
+                                <t t-set="f" t-value="fa[0]"/>
                                 <td><span t-esc="f.name"/></td>
                                 <td><span t-esc="f.invoice_date or f.date" t-options="{'widget': 'date'}"/></td>
-                                <td style="text-align: right;"><span t-esc="f.amount_total"
-                                    t-options="{'widget': 'monetary', 'display_currency': f.currency_id}"/></td>
+                                <td style="text-align: right;"><span t-esc="fa[1]"
+                                    t-options="{'widget': 'monetary', 'display_currency': mon}"/></td>
                             </tr>
                         </tbody>
                     </table>

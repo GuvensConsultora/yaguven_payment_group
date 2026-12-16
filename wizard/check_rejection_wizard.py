@@ -354,7 +354,7 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
         note_body = self._build_note_body(
             action_desc, affected_moves, debit_note_move,
             invoices_title=_(
-                "Facturas que pagaba este cheque (siguen canceladas; la deuda "
+                "Facturas a las que se había aplicado este cheque (siguen canceladas; la deuda "
                 "vuelve como saldo del cliente):"),
         )
         self._post_note(check, note_body)
