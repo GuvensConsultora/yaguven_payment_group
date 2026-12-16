@@ -44,8 +44,8 @@ class SicoreExportWizard(models.TransientModel):
         string="Régimen / Tax de retención",
         domain="[('is_withholding_tax', '=', True), ('type_tax_use', '=', 'purchase'),"
                " ('l10n_ar_withholding_tax_type', 'in', ('earnings','earnings_scale'))]",
-        required=True,
-        help="Impuesto de retención de compras (practicada) y "
+        help="Vacío = todos los regímenes de Ganancias de la empresa. "
+             "Impuesto de retención de compras (practicada) y "
              "tipo earnings/earnings_scale. Para SICORE Ganancias.",
     )
     cod_impuesto = fields.Char(
@@ -70,6 +70,19 @@ class SicoreExportWizard(models.TransientModel):
         compute="_compute_annulled_notice",
     )
 
+    def _get_taxes(self):
+        """El régimen elegido, o todos los de Ganancias de la empresa activa
+        si se deja vacío (el TXT lleva el código de régimen en cada renglón)."""
+        self.ensure_one()
+        if self.tax_id:
+            return self.tax_id
+        return self.env["account.tax"].with_context(active_test=False).search([
+            ("is_withholding_tax", "=", True),
+            ("type_tax_use", "=", "purchase"),
+            ("l10n_ar_withholding_tax_type", "in", ("earnings", "earnings_scale")),
+            ("company_id", "=", self.env.company.id),
+        ])
+
     @api.depends("date_from", "date_to", "tax_id")
     def _compute_annulled_notice(self):
         """Retenciones del período cuya OP se canceló después de su cierre:
@@ -77,10 +90,10 @@ class SicoreExportWizard(models.TransientModel):
         va como rectificativa (RG 2233, Anexo IV, punto V)."""
         for rec in self:
             rec.annulled_notice = False
-            if not (rec.date_from and rec.date_to and rec.tax_id):
+            if not (rec.date_from and rec.date_to):
                 continue
             wths = self.env["account.payment.group.withholding"].search([
-                ("tax_id", "=", rec.tax_id.id),
+                ("tax_id", "in", rec._get_taxes().ids),
                 ("payment_group_id.state", "=", "cancel"),
                 ("payment_group_id.payment_date", ">=", rec.date_from),
                 ("payment_group_id.payment_date", "<=", rec.date_to),
@@ -113,7 +126,7 @@ class SicoreExportWizard(models.TransientModel):
         """Retenciones del período cuyo group está posted, con la tax indicada.
         """
         domain = [
-            ("tax_id", "=", self.tax_id.id),
+            ("tax_id", "in", self._get_taxes().ids),
             ("payment_group_id.state", "=", "posted"),
             ("payment_group_id.payment_date", ">=", self.date_from),
             ("payment_group_id.payment_date", "<=", self.date_to),
@@ -126,7 +139,7 @@ class SicoreExportWizard(models.TransientModel):
             raise UserError(_(
                 "No se encontraron retenciones de \"%s\" entre %s y %s."
             ) % (
-                self.tax_id.name,
+                self.tax_id.name or _("Ganancias (todos los regímenes)"),
                 self.date_from.strftime("%d/%m/%Y"),
                 self.date_to.strftime("%d/%m/%Y"),
             ))

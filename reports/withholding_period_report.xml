@@ -43,7 +43,7 @@
                             <tr>
                                 <td style="padding: 2px 6px;">
                                     <strong>Régimen:</strong>
-                                    <span t-field="wiz.tax_id.name"/>
+                                    <span t-out="wiz.tax_id.name or 'Todos los regímenes de Ganancias'"/>
                                     — código impuesto ARCA <span t-out="wiz.cod_impuesto"/>
                                 </td>
                             </tr>
