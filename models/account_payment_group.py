@@ -192,6 +192,10 @@ class AccountPaymentGroup(models.Model):
                 continue
             lines = group._get_pending_move_lines()
             group.to_pay_move_line_ids = [(6, 0, lines.ids)]
+            # El medio de pago toma el cliente del recibo al agregarse; si después
+            # se cambia el cliente, el pago conservaba el anterior (lup-123).
+            for pay in group.payment_ids:
+                pay.partner_id = group.partner_id
 
     def _get_pending_move_lines(self):
         """Devuelve las líneas pendientes (residual != 0) del partner que
@@ -708,12 +712,35 @@ class AccountPaymentGroup(models.Model):
 
         target._generate_journal_entry(line_ids=line_ids)
 
+    def _yg_alinear_cliente_de_pagos(self):
+        """Todo medio de pago va a nombre del cliente del recibo. Caso 2026-12-11
+        (lup-123): se cambió el cliente del recibo después de cargar el pago, el
+        pago quedó en el cliente anterior y al confirmar no encontró la factura:
+        la plata apareció en la cuenta de otro cliente. Si el pago todavía está
+        en borrador se corrige solo; si ya está publicado, se frena."""
+        self.ensure_one()
+        empresa = self.partner_id.commercial_partner_id
+        distintos = self.payment_ids.filtered(
+            lambda p: p.partner_id.commercial_partner_id != empresa)
+        publicados = distintos.filtered(lambda p: p.state != "draft")
+        if publicados:
+            raise UserError(_(
+                "Los medios de pago %(pagos)s están a nombre de %(otro)s y el recibo es de %(cliente)s. "
+                "Corregí el cliente del pago antes de confirmar.",
+                pagos=", ".join(publicados.mapped("name")),
+                otro=", ".join(publicados.mapped("partner_id.display_name")),
+                cliente=self.partner_id.display_name,
+            ))
+        if distintos:
+            distintos.write({"partner_id": self.partner_id.id})
+
     def action_post(self):
         for group in self:
             if group.state != "draft":
                 raise UserError(_("Sólo se pueden confirmar grupos en borrador."))
             if not group.payment_ids:
                 raise UserError(_("Agregá al menos un medio de pago antes de confirmar."))
+            group._yg_alinear_cliente_de_pagos()
 
             name = group._get_next_sequence_number()
             if not name:
