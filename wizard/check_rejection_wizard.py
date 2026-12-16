@@ -122,22 +122,29 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
 
     @api.depends("check_id")
     def _compute_delivered(self):
-        """Entregado = ya no está en ningún diario nuestro y su última
-        operación es una salida (orden de pago). El canje por efectivo
-        también saca el cheque, pero no es una entrega a un proveedor."""
+        """Entregado = ya no está en ningún diario nuestro y salió en una
+        orden de pago. El canje por efectivo también saca el cheque, pero
+        no es una entrega a un proveedor.
+
+        No se usa `_get_last_operation()`: ordena por (fecha, write_date) y
+        cuando el cobro y la entrega son del mismo día gana el que se editó
+        último — medido en el caso 2026-12-15, devolvía el cobro."""
         for wiz in self:
             check = wiz.check_id
-            last = check._get_last_operation() if check else False
+            outgoing = (check.payment_id + check.operation_ids).filtered(
+                lambda p: p.state not in ("draft", "canceled")
+                and p.payment_type == "outbound"
+            ) if check else self.env["account.payment"]
+            last_out = outgoing.sorted(lambda p: (p.date, p.id))[-1:]
             delivered = bool(
-                check and last
+                last_out
                 and not check.current_journal_id
                 and not check.cash_exchange_group_id
-                and last.payment_type == "outbound"
             )
             wiz.is_delivered = delivered
-            wiz.delivered_payment_id = last if delivered else False
+            wiz.delivered_payment_id = last_out if delivered else False
             wiz.supplier_id = (
-                last.partner_id.commercial_partner_id if delivered else False)
+                last_out.partner_id.commercial_partner_id if delivered else False)
 
     @api.constrains("charge_expenses", "expense_amount", "expense_account_id")
     def _check_expense_data(self):
