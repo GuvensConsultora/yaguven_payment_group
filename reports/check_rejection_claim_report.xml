@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Nota de reclamo al cliente por un cheque rechazado. No es un
+         comprobante fiscal: el rechazo no es una venta nueva, por eso el
+         reclamo del capital va en esta nota y no en una ND. Se imprime
+         desde el cheque y el asistente de rechazo la adjunta sola al
+         asiento cuando el cheque estaba entregado a un proveedor. -->
+    <record id="action_report_check_rejection_claim" model="ir.actions.report">
+        <field name="name">Nota de reclamo por cheque rechazado</field>
+        <field name="model">l10n_latam.check</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">yaguven_payment_group.report_check_rejection_claim</field>
+        <field name="report_file">yaguven_payment_group.report_check_rejection_claim</field>
+        <field name="print_report_name">'Reclamo cheque rechazado %s' % (object.name or object.id)</field>
+        <field name="binding_model_id" ref="l10n_latam_check.model_l10n_latam_check"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_check_rejection_claim_document">
+        <t t-call="web.external_layout">
+            <t t-set="cliente" t-value="o.payment_id.partner_id.commercial_partner_id"/>
+            <t t-set="mon" t-value="o.currency_id or o.company_id.currency_id"/>
+            <t t-set="facturas" t-value="o._get_claim_invoice_moves()"/>
+            <div class="page" style="font-size: 12px;">
+
+                <h4 style="text-align: center; margin-bottom: 18px;">
+                    Nota de reclamo por cheque rechazado
+                </h4>
+
+                <p style="text-align: right;">
+                    <span t-esc="o.rejection_date or context_timestamp(datetime.datetime.now()).date()"
+                          t-options="{'widget': 'date'}"/>
+                </p>
+
+                <p>
+                    Señores <strong><span t-esc="cliente.name"/></strong><br/>
+                    <t t-if="cliente.vat">CUIT <span t-esc="cliente.vat"/><br/></t>
+                    <t t-if="cliente.contact_address">
+                        <span t-esc="cliente.contact_address" style="white-space: pre-line;"/>
+                    </t>
+                </p>
+
+                <p>
+                    Les informamos que el cheque que nos entregaron en pago
+                    <t t-if="o.payment_id.payment_group_id">
+                        con el recibo <strong><span t-esc="o.payment_id.payment_group_id.display_name"/></strong>
+                    </t>
+                    nos fue devuelto rechazado. Por ese motivo, su importe vuelve a
+                    quedar pendiente en su cuenta corriente.
+                </p>
+
+                <table class="table table-sm" style="margin-top: 10px;">
+                    <tbody>
+                        <tr><td style="width: 35%;">Cheque</td>
+                            <td><span t-esc="o.name"/><t t-if="o.is_echeq"> (Echeq)</t></td></tr>
+                        <tr><td>Banco</td>
+                            <td><span t-esc="o.bank_id.name or '—'"/></td></tr>
+                        <tr><td>CUIT del emisor</td>
+                            <td><span t-esc="o.issuer_vat or '—'"/></td></tr>
+                        <tr><td>Fecha de pago</td>
+                            <td><span t-esc="o.payment_date" t-options="{'widget': 'date'}"/></td></tr>
+                        <tr><td>Motivo del rechazo</td>
+                            <td><span t-esc="o.rejection_reason or '—'"/></td></tr>
+                        <tr><td><strong>Importe reclamado</strong></td>
+                            <td><strong><span t-esc="o.amount"
+                                t-options="{'widget': 'monetary', 'display_currency': mon}"/></strong></td></tr>
+                    </tbody>
+                </table>
+
+                <t t-if="facturas">
+                    <p style="margin-top: 14px;">Comprobantes que ese cheque cancelaba:</p>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr><th>Comprobante</th><th>Fecha</th>
+                                <th style="text-align: right;">Total</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="facturas" t-as="f">
+                                <td><span t-esc="f.name"/></td>
+                                <td><span t-esc="f.invoice_date or f.date" t-options="{'widget': 'date'}"/></td>
+                                <td style="text-align: right;"><span t-esc="f.amount_total"
+                                    t-options="{'widget': 'monetary', 'display_currency': f.currency_id}"/></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </t>
+
+                <t t-if="o.debit_note_id">
+                    <p>
+                        Los gastos del rechazo se informan aparte en la nota de débito
+                        <span t-esc="o.debit_note_id.display_name"/>.
+                    </p>
+                </t>
+
+                <p style="margin-top: 14px;">
+                    Les pedimos que nos indiquen cómo van a regularizar este importe,
+                    ya sea con el reemplazo del cheque o con un pago por otro medio.
+                    Quedamos a disposición por cualquier consulta.
+                </p>
+
+                <p style="margin-top: 30px;">
+                    <strong><span t-esc="o.company_id.name"/></strong>
+                </p>
+            </div>
+        </t>
+    </template>
+
+    <template id="report_check_rejection_claim">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="yaguven_payment_group.report_check_rejection_claim_document"
+                   t-lang="o.payment_id.partner_id.lang"/>
+            </t>
+        </t>
+    </template>
+
+</odoo>

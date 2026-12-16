@@ -152,6 +152,26 @@ class L10nLatamCheck(models.Model):
             "context": {"default_check_id": self.id},
         }
 
+    def _get_claim_invoice_moves(self):
+        """Comprobantes que este cheque cancelaba, según la conciliación real
+        de la línea de deudores de su cobro (para la nota de reclamo)."""
+        self.ensure_one()
+        payment = self.payment_id
+        if not payment or not payment.move_id:
+            return self.env["account.move"]
+        pay_lines = payment.move_id.line_ids.filtered(
+            lambda l: (
+                l.account_id.account_type == "asset_receivable"
+                and l.partner_id.commercial_partner_id
+                == payment.partner_id.commercial_partner_id
+            )
+        )
+        others = self.env["account.move.line"]
+        for partial in pay_lines.matched_debit_ids | pay_lines.matched_credit_ids:
+            others |= (partial.debit_move_id | partial.credit_move_id) - pay_lines
+        return others.mapped("move_id").sorted(
+            key=lambda m: (m.invoice_date or m.date, m.name or ""))
+
     def action_reject_check(self):
         self.ensure_one()
         if self.rejected:

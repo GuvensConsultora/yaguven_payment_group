@@ -5,3 +5,4 @@ from . import account_payment_group
 from . import account_payment
 from . import account_move
 from . import l10n_latam_check
+from . import res_company

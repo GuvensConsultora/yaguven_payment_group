@@ -18,14 +18,24 @@ Circuito contable de un cheque de cliente rechazado por el banco:
    BORRADOR a propósito: la corrección contable (pasos 1-2) no debe
    depender de que ARCA esté disponible en el momento del rechazo.
    Confirmar/pedir CAE de la ND es un paso posterior y manual.
+4. Cheque ya ENTREGADO a un proveedor (endosado en una orden de pago) que
+   el proveedor nos devuelve rechazado: no se toca el recibo ni la orden
+   de pago, ni se desconcilian las facturas que ya están cerradas. Un
+   asiento en el diario configurado en Ajustes hace que el cliente vuelva
+   a deber el cheque y el proveedor vuelva a ser acreedor. El reclamo al
+   cliente es un PDF (no una ND por el capital: el rechazo no es una venta
+   nueva). Caso 2026-12-15: cheque endosado que el proveedor devolvió.
 """
 import ast
+import logging
 
 from markupsafe import Markup
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.misc import html_escape
+
+_logger = logging.getLogger(__name__)
 
 
 class L10nLatamCheckRejectionWizard(models.TransientModel):
@@ -54,6 +64,25 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
     )
     currency_id = fields.Many2one(
         related="company_id.currency_id",
+        readonly=True,
+    )
+    is_delivered = fields.Boolean(
+        string="Entregado a un proveedor",
+        compute="_compute_delivered",
+    )
+    delivered_payment_id = fields.Many2one(
+        "account.payment",
+        string="Entregado en",
+        compute="_compute_delivered",
+    )
+    supplier_id = fields.Many2one(
+        "res.partner",
+        string="Proveedor que lo devuelve",
+        compute="_compute_delivered",
+    )
+    delivered_journal_id = fields.Many2one(
+        related="company_id.check_delivered_rejection_journal_id",
+        string="Diario del asiento",
         readonly=True,
     )
     rejection_date = fields.Date(
@@ -91,6 +120,25 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
         help="Dejar vacío si el gasto se cobra sin IVA discriminado.",
     )
 
+    @api.depends("check_id")
+    def _compute_delivered(self):
+        """Entregado = ya no está en ningún diario nuestro y su última
+        operación es una salida (orden de pago). El canje por efectivo
+        también saca el cheque, pero no es una entrega a un proveedor."""
+        for wiz in self:
+            check = wiz.check_id
+            last = check._get_last_operation() if check else False
+            delivered = bool(
+                check and last
+                and not check.current_journal_id
+                and not check.cash_exchange_group_id
+                and last.payment_type == "outbound"
+            )
+            wiz.is_delivered = delivered
+            wiz.delivered_payment_id = last if delivered else False
+            wiz.supplier_id = (
+                last.partner_id.commercial_partner_id if delivered else False)
+
     @api.constrains("charge_expenses", "expense_amount", "expense_account_id")
     def _check_expense_data(self):
         for wiz in self:
@@ -123,8 +171,10 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
             ) % (self.check_id.name or payment.move_id.name))
         return line
 
-    def _get_affected_invoice_moves(self, pay_line):
+    def _get_affected_invoice_moves(self, pay_line, required=True):
         partials = pay_line.matched_debit_ids | pay_line.matched_credit_ids
+        if not partials and not required:
+            return partials, self.env["account.move"]
         if not partials:
             raise UserError(_(
                 "El cheque %s no tiene comprobantes conciliados activos "
@@ -201,6 +251,151 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
                 lambda l: l.account_id == holding.account_id)).reconcile()
         return move
 
+    def _get_supplier_payable_account(self):
+        """Cuenta a pagar del proveedor que devuelve el cheque: la que usó la
+        orden de pago en que se le entregó; si no aparece, la de su ficha."""
+        self.ensure_one()
+        supplier = self.supplier_id
+        lines = self.delivered_payment_id.move_id.line_ids.filtered(
+            lambda l: (
+                l.account_id.account_type == "liability_payable"
+                and l.partner_id.commercial_partner_id == supplier
+            )
+        )
+        account = lines[:1].account_id or supplier.with_company(
+            self.company_id).property_account_payable_id
+        if not account:
+            raise UserError(_(
+                "No encontré la cuenta a pagar de %s. No se registró nada."
+            ) % (supplier.display_name or "—"))
+        return account
+
+    def _confirm_delivered(self):
+        """Rechazo de un cheque que ya entregamos a un proveedor (punto 4
+        del docstring del módulo). No toca el recibo, la orden de pago ni
+        las facturas: sólo el asiento que reabre las dos deudas."""
+        self.ensure_one()
+        check = self.check_id
+        payment = self.payment_id
+        journal = self.delivered_journal_id
+        if not journal:
+            raise UserError(_(
+                "Falta elegir el diario para estos rechazos en Contabilidad › "
+                "Configuración › Ajustes › Cheques rechazados. No se "
+                "registró nada."
+            ))
+        pay_line = self._get_payment_receivable_line()
+        _partials, affected_moves = self._get_affected_invoice_moves(
+            pay_line, required=False)
+        supplier_account = self._get_supplier_payable_account()
+        customer = payment.partner_id.commercial_partner_id
+        op = self.delivered_payment_id
+        op_name = op.payment_group_id.display_name or op.name or "—"
+        ref = _("Rechazo cheque %(cheque)s entregado a %(prov)s (%(op)s)") % {
+            "cheque": check.name or "—",
+            "prov": self.supplier_id.display_name or "—",
+            "op": op_name,
+        }
+        move = self.env["account.move"].create({
+            "move_type": "entry",
+            "journal_id": journal.id,
+            "date": self.rejection_date,
+            "ref": ref,
+            "line_ids": [
+                (0, 0, {
+                    "account_id": pay_line.account_id.id,
+                    "partner_id": customer.id,
+                    "name": _("Cheque %s rechazado: el cliente vuelve a deber")
+                    % (check.name or "—"),
+                    "debit": check.amount,
+                    "credit": 0.0,
+                }),
+                (0, 0, {
+                    "account_id": supplier_account.id,
+                    "partner_id": self.supplier_id.id,
+                    "name": _("Cheque %s rechazado, devuelto por el proveedor")
+                    % (check.name or "—"),
+                    "debit": 0.0,
+                    "credit": check.amount,
+                }),
+            ],
+        })
+        move.action_post()
+
+        check.write({
+            "rejected": True,
+            "rejection_date": self.rejection_date,
+            "rejection_reason": self.rejection_reason,
+            "rejection_move_id": move.id,
+        })
+
+        debit_note_move = False
+        if self.charge_expenses and affected_moves:
+            debit_note_move = self._create_expense_debit_note(affected_moves[0])
+
+        action_desc = _(
+            "El cheque se había entregado a %(prov)s en %(op)s y el proveedor "
+            "lo devolvió rechazado. Asiento %(asiento)s: %(cliente)s vuelve a "
+            "deber el cheque y %(prov)s vuelve a ser acreedor. El recibo, la "
+            "orden de pago y las facturas no se modificaron."
+        ) % {
+            "prov": self.supplier_id.display_name or "—",
+            "op": op_name,
+            "asiento": move.name,
+            "cliente": customer.display_name or "—",
+        }
+        note_body = self._build_note_body(
+            action_desc, affected_moves, debit_note_move,
+            invoices_title=_(
+                "Facturas que pagaba este cheque (siguen canceladas; la deuda "
+                "vuelve como saldo del cliente):"),
+        )
+        self._post_note(check, note_body)
+        self._post_note(move, note_body)
+        self._attach_claim_pdf(move)
+        if payment.payment_group_id:
+            self._post_note(payment.payment_group_id, note_body)
+        if op.payment_group_id:
+            self._post_note(op.payment_group_id, note_body)
+        return {"type": "ir.actions.act_window_close"}
+
+    def _attach_claim_pdf(self, move):
+        """Adjunta al asiento del rechazo la nota de reclamo al cliente.
+        Si el PDF no se puede generar, el rechazo igual queda registrado
+        (la nota se imprime después desde el cheque): se avisa en el chatter."""
+        self.ensure_one()
+        check = self.check_id
+        try:
+            pdf, _fmt = self.env["ir.actions.report"]._render_qweb_pdf(
+                "yaguven_payment_group.action_report_check_rejection_claim",
+                check.ids,
+            )
+        except Exception as err:  # noqa: BLE001 — el rechazo no depende del PDF
+            _logger.warning("Nota de reclamo del cheque %s: %s", check.name, err)
+            move.message_post(
+                body=_("No se pudo generar la nota de reclamo. Imprimila desde "
+                       "el cheque: Imprimir › Nota de reclamo por cheque rechazado."),
+                message_type="comment",
+                subtype_xmlid="mail.mt_note",
+            )
+            return False
+        attachment = self.env["ir.attachment"].create({
+            "name": _("Reclamo cheque rechazado %s.pdf") % (check.name or check.id),
+            "type": "binary",
+            "raw": pdf,
+            "mimetype": "application/pdf",
+            "res_model": "account.move",
+            "res_id": move.id,
+        })
+        move.message_post(
+            body=_("Nota de reclamo al cliente por el cheque %s, lista para enviar.")
+            % (check.name or "—"),
+            attachment_ids=attachment.ids,
+            message_type="comment",
+            subtype_xmlid="mail.mt_note",
+        )
+        return attachment
+
     def _post_note(self, record, body):
         record.message_post(
             body=Markup(body),
@@ -219,6 +414,8 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
             raise UserError(_(
                 "El cheque %s ya está marcado como rechazado."
             ) % (check.name or "—"))
+        if self.is_delivered:
+            return self._confirm_delivered()
         if not group or group.state != "posted":
             raise UserError(_(
                 "El recibo de este cheque no está confirmado — no hay "
@@ -280,8 +477,11 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
 
         return {"type": "ir.actions.act_window_close"}
 
-    def _build_note_body(self, action_desc, affected_moves, debit_note_move):
+    def _build_note_body(self, action_desc, affected_moves, debit_note_move,
+                         invoices_title=None):
         self.ensure_one()
+        invoices_title = invoices_title or _(
+            "Facturas que vuelven a quedar abiertas:")
         parts = [
             "<p><strong>%s</strong></p>" % html_escape(_("Cheque rechazado")),
             "<p>%s</p>" % html_escape(action_desc),
@@ -301,7 +501,7 @@ class L10nLatamCheckRejectionWizard(models.TransientModel):
             "</ul>",
         ]
         if affected_moves:
-            parts.append("<p>%s</p><ul>" % html_escape(_("Facturas que vuelven a quedar abiertas:")))
+            parts.append("<p>%s</p><ul>" % html_escape(invoices_title))
             for mv in affected_moves:
                 parts.append("<li>%s — saldo pendiente %s</li>" % (
                     html_escape(mv.name or "—"),

@@ -14,6 +14,21 @@
                     <field name="rejection_date"/>
                     <field name="rejection_reason"/>
                 </group>
+                <group string="Cheque entregado a un proveedor" invisible="not is_delivered">
+                    <field name="is_delivered" invisible="1"/>
+                    <field name="supplier_id" readonly="1"/>
+                    <field name="delivered_payment_id" readonly="1"/>
+                    <field name="delivered_journal_id" readonly="1"/>
+                    <div colspan="2" class="text-muted">
+                        El cliente vuelve a deber el cheque y el proveedor vuelve a ser
+                        acreedor. No se modifican el recibo, la orden de pago ni las facturas.
+                    </div>
+                    <div colspan="2" class="alert alert-warning" role="alert"
+                         invisible="delivered_journal_id">
+                        ▲ Falta elegir el diario en Contabilidad › Configuración › Ajustes ›
+                        Cheques rechazados.
+                    </div>
+                </group>
                 <group string="Gastos del rechazo">
                     <field name="charge_expenses"/>
                     <group invisible="not charge_expenses">

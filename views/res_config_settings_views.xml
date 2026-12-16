@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_res_config_settings_cheque_entregado_rechazo" model="ir.ui.view">
+        <field name="name">res.config.settings.cheque.entregado.rechazo</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="account.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@id='bank_cash']" position="after">
+                <!-- Sin grupo propio: lo configura contabilidad. -->
+                <block title="Cheques rechazados" id="yaguven_cheque_entregado_rechazo">
+                    <setting string="Cheques entregados a proveedores"
+                             help="Diario del asiento que se genera cuando un proveedor nos devuelve rechazado un cheque de tercero que le entregamos.">
+                        <div class="content-group">
+                            <div class="row mt16">
+                                <label for="check_delivered_rejection_journal_id" class="col-lg-4 o_light_label"/>
+                                <field name="check_delivered_rejection_journal_id"
+                                       options="{'no_create': True}"/>
+                            </div>
+                        </div>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>
