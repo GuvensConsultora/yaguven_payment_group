@@ -158,16 +158,16 @@ class SicoreExportWizard(models.TransientModel):
 
     def _fmt_num16(self, amount):
         """Numérico 16 chars: 13 enteros + ',' + 2 decimales."""
-        amount = abs(float(amount or 0))
-        enteros = int(amount)
-        centavos = round((amount - enteros) * 100)
+        # Redondear a centavos ANTES de separar: 1.328.399,9994 debe dar
+        # 1328400,00 y no 1328399,100 (registro de 199 caracteres).
+        enteros, centavos = divmod(int(round(abs(float(amount or 0)) * 100)), 100)
         return str(enteros).zfill(13) + "," + str(centavos).zfill(2)
 
     def _fmt_num14(self, amount):
         """Numérico 14 chars: 11 enteros + ',' + 2 decimales."""
-        amount = abs(float(amount or 0))
-        enteros = int(amount)
-        centavos = round((amount - enteros) * 100)
+        # Redondear a centavos ANTES de separar: 1.328.399,9994 debe dar
+        # 1328400,00 y no 1328399,100 (registro de 199 caracteres).
+        enteros, centavos = divmod(int(round(abs(float(amount or 0)) * 100)), 100)
         return str(enteros).zfill(11) + "," + str(centavos).zfill(2)
 
     def _fmt_cuit(self, vat):
